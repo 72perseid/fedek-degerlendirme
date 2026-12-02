@@ -108,6 +108,9 @@ pub struct App {
     pub programs: Vec<Program>,
     programs_saved: Vec<Program>,
     pub courses: Vec<CourseFile>,
+    /// Data warnings of each saved course, by course id, for the home
+    /// screen. Refreshed whenever `courses` is reloaded.
+    pub course_warnings: HashMap<String, Vec<String>>,
     pub screen: Screen,
     pub open: Option<Open>,
     pub selected_program: usize,
@@ -130,12 +133,14 @@ impl App {
         let programs = storage.load_programs();
         setup_style(&cc.egui_ctx, settings.zoom);
         let courses = storage.list_courses();
+        let course_warnings = warnings_of(&courses);
         let mut app = App {
             programs_saved: programs.clone(),
             storage,
             settings,
             programs,
             courses,
+            course_warnings,
             screen: Screen::Home,
             open: None,
             selected_program: 0,
@@ -437,13 +442,19 @@ impl App {
         if let Err(e) = self.storage.delete_course(id) {
             self.fail(e.to_string());
         }
+        self.reload_courses();
+    }
+
+    /// Re-read the course list from disk, newest first, with its warnings.
+    fn reload_courses(&mut self) {
         self.courses = self.storage.list_courses();
+        self.course_warnings = warnings_of(&self.courses);
     }
 
     pub fn go_home(&mut self) {
         self.save_now();
         self.open = None;
-        self.courses = self.storage.list_courses();
+        self.reload_courses();
         self.screen = Screen::Home;
     }
 
@@ -530,6 +541,22 @@ impl App {
     pub fn status_text(&self) -> Option<(String, bool)> {
         self.status.as_ref().map(|(m, _, e)| (m.clone(), *e))
     }
+}
+
+/// The warning-level checks of every course, by course id. Computed once
+/// per reload because a check re-evaluates the whole course.
+fn warnings_of(courses: &[CourseFile]) -> HashMap<String, Vec<String>> {
+    courses
+        .iter()
+        .map(|cf| {
+            let msgs = fedek_core::run_checks(&cf.course)
+                .into_iter()
+                .filter(|c| c.severity == fedek_core::Severity::Warning)
+                .map(|c| c.message)
+                .collect();
+            (cf.id.clone(), msgs)
+        })
+        .collect()
 }
 
 /// Big, calm, high-contrast defaults; Noto Sans for proper Turkish glyphs.

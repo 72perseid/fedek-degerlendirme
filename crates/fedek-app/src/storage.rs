@@ -37,6 +37,25 @@ impl CourseFile {
     }
 }
 
+/// Order of the course list on the home screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CourseSort {
+    /// Most recently changed first.
+    #[default]
+    Recent,
+    /// Course code and name, in Turkish alphabetical order.
+    Name,
+    /// Newest term first.
+    Term,
+    /// Courses with the most data warnings first.
+    Warnings,
+}
+
+impl CourseSort {
+    pub const ALL: [CourseSort; 4] = [CourseSort::Recent, CourseSort::Name, CourseSort::Term, CourseSort::Warnings];
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default = "default_zoom")]
@@ -46,6 +65,9 @@ pub struct Settings {
     /// Print every student's scores as an appendix of the PDF report.
     #[serde(default = "default_true")]
     pub report_students: bool,
+    /// How the home screen orders the course list.
+    #[serde(default)]
+    pub course_sort: CourseSort,
 }
 
 fn default_zoom() -> f32 {
@@ -62,6 +84,7 @@ impl Default for Settings {
             zoom: default_zoom(),
             last_export_dir: None,
             report_students: true,
+            course_sort: CourseSort::default(),
         }
     }
 }
@@ -193,5 +216,27 @@ pub fn safe_file_name(s: &str) -> String {
         "ders".to_string()
     } else {
         trimmed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A settings file written by 0.1.1 (no `course_sort`) must still load
+    /// with its values intact.
+    #[test]
+    fn old_settings_file_still_loads() {
+        let s: Settings = serde_json::from_str(r#"{"zoom":1.4,"last_export_dir":null,"report_students":false}"#).unwrap();
+        assert_eq!(s.zoom, 1.4);
+        assert!(!s.report_students);
+        assert_eq!(s.course_sort, CourseSort::Recent);
+    }
+
+    #[test]
+    fn course_sort_round_trips() {
+        let s = Settings { course_sort: CourseSort::Warnings, ..Settings::default() };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.course_sort, CourseSort::Warnings);
     }
 }
